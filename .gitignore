@@ -141,3 +141,4 @@ poetry.lock
 # Developer documentation
 SUMMARY.md
 summary.md
+*.md
