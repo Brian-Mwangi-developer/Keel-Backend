@@ -137,3 +137,7 @@ poetry.lock
 *.local
 .env.local
 .env.*.local
+
+# Developer documentation
+SUMMARY.md
+summary.md
