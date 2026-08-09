@@ -2,7 +2,7 @@ from fastapi import APIRouter, Query
 
 from app import state
 from app.api.routes._shared import load_pipeline
-from app.api.schemas.pipeline import HistoryPointOut, MoverOut, PipelineOverviewOut
+from app.api.schemas.pipeline import FeedEventOut, HistoryPointOut, MoverOut, PipelineOverviewOut
 from app.config import DEFAULT_MAX_HOPS, DEFAULT_PIPELINE_ROOT_URN
 from app.trust.model import band_of
 from app.trust.engine import verdict_for
@@ -17,7 +17,8 @@ def get_overview(
 ) -> PipelineOverviewOut:
     ctx = load_pipeline(root_urn, max_hops)
 
-    previous = state.record_snapshot(root_urn, ctx.scores, ctx.index)
+    names = {urn: node.name for urn, node in ctx.graph.items()}
+    previous = state.record_snapshot(root_urn, ctx.scores, ctx.index, names=names)
 
     healthy = sum(1 for s in ctx.scores.values() if band_of(s) == "good")
     warn = sum(1 for s in ctx.scores.values() if band_of(s) == "warn")
@@ -49,3 +50,12 @@ def get_overview(
         bad_count=bad,
         movers=movers,
     )
+
+
+@router.get("/feed", response_model=list[FeedEventOut])
+def get_feed(limit: int = Query(50, ge=1, le=300)) -> list[FeedEventOut]:
+    """The Activity panel -- real score transitions and incident lifecycle
+    events this process has observed, newest first. Call GET /pipeline/overview
+    at least once first (it's what actually records score events); this
+    route only reads the log."""
+    return [FeedEventOut(**e) for e in state.get_feed(limit)]

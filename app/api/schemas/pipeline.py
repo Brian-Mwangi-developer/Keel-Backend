@@ -27,3 +27,17 @@ class PipelineOverviewOut(BaseModel):
     warn_count: int
     bad_count: int
     movers: list[MoverOut]
+
+
+class FeedEventOut(BaseModel):
+    """One entry in the Activity panel -- a real observed change, either a
+    score transition (from a live DataHub read) or an incident lifecycle
+    transition (agent/orchestrator.py), never synthetic."""
+
+    kind: str  # "score" | "flagged" | "unflagged" | "investigating" | "resolved" | "denied"
+    urn: str
+    label: str
+    detail: str
+    at: float  # unix seconds
+    from_value: int | None = None
+    to_value: int | None = None
