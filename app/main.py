@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.api.routes import assets, pipeline
+from app.api.routes import agent, assets, governance, pipeline, rules, sources
 from app.datahub.client import ping as ping_datahub
 
 logger = logging.getLogger("keel")
@@ -46,3 +46,7 @@ def health() -> dict:
 # phased build sequence).
 app.include_router(pipeline.router)
 app.include_router(assets.router)
+app.include_router(rules.router)
+app.include_router(governance.router)
+app.include_router(sources.router)
+app.include_router(agent.router)

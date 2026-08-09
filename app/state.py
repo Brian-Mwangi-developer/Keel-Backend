@@ -53,3 +53,36 @@ def reset(root_urn: str | None = None) -> None:
     else:
         _last_snapshot.pop(root_urn, None)
         _index_history.pop(root_urn, None)
+
+
+# --- Incident log (GET /agent/incidents) -----------------------------------
+# The durable record of a resolution lives in DataHub as an incident-memory
+# structured property (app/agent/memory.py) -- this is just the "what has
+# this demo process seen so far, in order" view for the incidents list UI,
+# same ephemeral-view-state rationale as the snapshot/history above.
+_incident_log: list[dict] = []
+_INCIDENT_LOG_MAX = 500
+
+
+def log_incident(record: dict) -> None:
+    _incident_log.append(record)
+    if len(_incident_log) > _INCIDENT_LOG_MAX:
+        del _incident_log[: len(_incident_log) - _INCIDENT_LOG_MAX]
+
+
+def update_incident(incident_id: str, **fields) -> None:
+    for record in _incident_log:
+        if record.get("incident_id") == incident_id:
+            record.update(fields)
+            return
+
+
+def get_incident(incident_id: str) -> dict | None:
+    for record in _incident_log:
+        if record.get("incident_id") == incident_id:
+            return record
+    return None
+
+
+def list_incidents() -> list[dict]:
+    return list(reversed(_incident_log))  # newest first
