@@ -18,6 +18,7 @@ Two write mechanisms are used, deliberately:
 """
 import uuid
 from dataclasses import dataclass
+from datetime import datetime, timezone
 
 from datahub.emitter.mcp import MetadataChangeProposalWrapper
 from datahub.metadata.schema_classes import (
@@ -37,11 +38,17 @@ from datahub.metadata.schema_classes import (
 from datahub.metadata.urns import AssertionUrn, SchemaFieldUrn, TagUrn
 
 from app.config import (
+    STRUCTURED_PROP_FLAG_HISTORY,
     STRUCTURED_PROP_TRUST_SCORE,
     TAG_SEVERITY_CRITICAL,
     TAG_SEVERITY_WARNING,
 )
 from app.datahub.client import get_graph, get_sdk_client
+from app.datahub.structured_props import read_list_property, write_list_property
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
 
 _OPERATOR_MAP = {
     "between": AssertionStdOperatorClass.BETWEEN,
@@ -144,14 +151,25 @@ def delete_rule(assertion_urn: str) -> None:
     get_graph().hard_delete_entity(assertion_urn)
 
 
-def set_deprecation(urn: str, deprecated: bool, note: str | None = None, actor: str = "urn:li:corpuser:keel") -> None:
+def set_deprecation(
+    urn: str,
+    deprecated: bool,
+    note: str | None = None,
+    actor: str = "urn:li:corpuser:keel",
+    related_incident_id: str | None = None,
+) -> None:
     """Flags (or unflags) an asset as unsafe to consume -- IDEA.md §5.5's
-    'flag affected assets as unsafe' governance action. Writing this aspect
-    makes the warning visible to anyone browsing DataHub directly, not only
-    to Keel -- the point of writing back into the graph rather than
-    tracking it in a Keel-only table (IDEA.md §4.3)."""
-    import time
+    'flag affected assets as unsafe' governance action. Writing the native
+    Deprecation aspect makes the warning visible to anyone browsing DataHub
+    directly, not only to Keel (IDEA.md §4.3).
 
+    Also maintains Keel's own flag-history log (io.acryl.keel.flagHistory),
+    because the native Deprecation aspect only ever holds the CURRENT
+    state -- it has no memory of when a flag was raised, when it was
+    cleared, or which incident it was about. Flagging appends a new open
+    entry; unflagging finds the most recent open entry and fills in
+    resolved/resolved_at/resolved_note on it in place, so each entry
+    carries both timestamps and the incident it relates to."""
     graph = get_graph()
     graph.emit_mcp(
         MetadataChangeProposalWrapper(
@@ -164,6 +182,46 @@ def set_deprecation(urn: str, deprecated: bool, note: str | None = None, actor: 
             ),
         )
     )
+
+    now = _now_iso()
+    history = read_list_property(urn, STRUCTURED_PROP_FLAG_HISTORY)
+    if deprecated:
+        history.append(
+            {
+                "event": "flagged",
+                "at": now,
+                "note": note,
+                "actor": actor,
+                "related_incident_id": related_incident_id,
+                "resolved": False,
+                "resolved_at": None,
+                "resolved_note": None,
+            }
+        )
+    else:
+        for entry in reversed(history):
+            if entry.get("event") == "flagged" and not entry.get("resolved"):
+                entry["resolved"] = True
+                entry["resolved_at"] = now
+                entry["resolved_note"] = note
+                break
+        else:
+            # No open flag on record -- still log the unflag as its own
+            # standalone event rather than silently dropping it.
+            history.append(
+                {
+                    "event": "unflagged",
+                    "at": now,
+                    "note": note,
+                    "actor": actor,
+                    "related_incident_id": related_incident_id,
+                }
+            )
+    write_list_property(urn, STRUCTURED_PROP_FLAG_HISTORY, history)
+
+
+def get_flag_history(urn: str) -> list[dict]:
+    return read_list_property(urn, STRUCTURED_PROP_FLAG_HISTORY)
 
 
 _OWNERSHIP_TYPE_MAP = {
@@ -216,6 +274,74 @@ def register_dataset(
         client.lineage.add_lineage(upstream=upstream_urn, downstream=dataset.urn)
 
     return str(dataset.urn)
+
+
+def register_dataset_with_schema(
+    platform: str,
+    name: str,
+    columns: list[dict],  # [{"path": str, "native_type": str}], from app/uploads/schema_infer.py
+    description: str | None = None,
+    owner_urn: str | None = None,
+) -> str:
+    """Like register_dataset, but with a REAL schema -- the CSV/Parquet
+    upload path (app/uploads/) uses this so an uploaded file's actual
+    columns show up in DataHub, not just a bare dataset name. The SDK
+    accepts (name, native_type) tuples directly and maps native_type to a
+    DataHub schema field type internally (confirmed against this DataHub
+    version -- 'int'/'double'/'boolean'/'string'/'timestamp' all resolve
+    correctly)."""
+    from datahub.sdk.dataset import Dataset
+
+    client = get_sdk_client()
+    dataset = Dataset(
+        platform=platform,
+        name=name,
+        description=description,
+        owners=[owner_urn] if owner_urn else None,
+        schema=[(c["path"], c["native_type"]) for c in columns],
+    )
+    client.entities.upsert(dataset)
+    return str(dataset.urn)
+
+
+def report_assertion_result(
+    assertion_urn: str,
+    dataset_urn: str,
+    passed: bool,
+    row_count: int = 1,
+    unexpected_count: int = 0,
+    native_results: dict | None = None,
+) -> None:
+    """Self-reports a pass/fail result against an assertion's latest
+    runEvent -- DataHub Core stores and displays results, it does not
+    execute checks itself (confirmed by both prior explorations). This is
+    what app/uploads/check_runner.py calls after evaluating an
+    edited/uploaded row locally, and is the same mechanism a real
+    dbt-test/Great-Expectations integration would use."""
+    import time
+    import uuid as _uuid
+
+    from datahub.metadata.schema_classes import (
+        AssertionResultClass,
+        AssertionResultTypeClass,
+        AssertionRunEventClass,
+        AssertionRunStatusClass,
+    )
+
+    run_event = AssertionRunEventClass(
+        timestampMillis=int(time.time() * 1000),
+        runId=str(_uuid.uuid4()),
+        asserteeUrn=dataset_urn,
+        status=AssertionRunStatusClass.COMPLETE,
+        assertionUrn=assertion_urn,
+        result=AssertionResultClass(
+            type=AssertionResultTypeClass.SUCCESS if passed else AssertionResultTypeClass.FAILURE,
+            rowCount=row_count,
+            unexpectedCount=unexpected_count,
+            nativeResults={k: str(v) for k, v in (native_results or {}).items()},
+        ),
+    )
+    get_graph().emit_mcp(MetadataChangeProposalWrapper(entityUrn=assertion_urn, aspect=run_event))
 
 
 def write_trust_score(urn: str, score: int) -> None:
