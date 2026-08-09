@@ -1,0 +1,23 @@
+# keel-backend — dependencies validated against the local DataHub v1.5.0.6
+# quickstart stack (GMS on localhost:8080) and an Anthropic-compatible Qwen
+# endpoint. See plan: docs/PLAN.md for rationale.
+#
+# Deliberately NOT included: psycopg2-binary or any warehouse driver — Keel
+# reads pipeline state through DataHub's metadata graph only, never a direct
+# warehouse connection.
+
+acryl-datahub[datahub-rest]==1.7.0
+mcp-server-datahub
+mcp
+
+fastapi
+uvicorn[standard]
+
+anthropic
+
+redis
+httpx
+python-dotenv
+
+pytest
+pytest-asyncio

@@ -1,0 +1,234 @@
+{
+  "MODEL": {
+    "weights": {
+      "freshness": 25,
+      "stability": 25,
+      "ownership": 25,
+      "docs": 25
+    },
+    "validityFloor": 0.2,
+    "hopRecovery": 14,
+    "bands": {
+      "good": 80,
+      "warn": 50
+    }
+  },
+  "ASSETS": [
+    {
+      "id": "driver_location_events",
+      "name": "driver_location_events",
+      "urn": "urn:li:dataset:(urn:li:dataPlatform:kafka,trust-layer.driver-location-events,PROD)",
+      "platform": "kafka",
+      "kind": "Topic",
+      "owner": "data-engineering",
+      "domain": "Mobility",
+      "tags": [
+        "streaming",
+        "pii"
+      ],
+      "hygiene": {
+        "freshness": 1,
+        "stability": 1,
+        "ownership": 1,
+        "docs": 0.8
+      },
+      "upstreams": []
+    },
+    {
+      "id": "trips_raw",
+      "name": "trips_raw",
+      "urn": "urn:li:dataset:(urn:li:dataPlatform:s3,nyc-trips/raw,PROD)",
+      "platform": "s3",
+      "kind": "Table",
+      "owner": "data-engineering",
+      "domain": "Mobility",
+      "tags": [
+        "batch"
+      ],
+      "hygiene": {
+        "freshness": 1,
+        "stability": 1,
+        "ownership": 1,
+        "docs": 0.6
+      },
+      "upstreams": []
+    },
+    {
+      "id": "driver_surge_features",
+      "name": "driver_surge_features",
+      "urn": "urn:li:dataset:(urn:li:dataPlatform:snowflake,TRUST_LAYER.PUBLIC.DRIVER_SURGE_FEATURES,PROD)",
+      "platform": "snowflake",
+      "kind": "Table",
+      "owner": "data-engineering",
+      "domain": "Mobility",
+      "tags": [
+        "features"
+      ],
+      "hygiene": {
+        "freshness": 1,
+        "stability": 1,
+        "ownership": 1,
+        "docs": 0.8
+      },
+      "upstreams": [
+        "driver_location_events",
+        "trips_raw"
+      ]
+    },
+    {
+      "id": "dynamic_pricing_decisions",
+      "name": "dynamic_pricing_decisions",
+      "urn": "urn:li:dataset:(urn:li:dataPlatform:snowflake,TRUST_LAYER.PUBLIC.DYNAMIC_PRICING_DECISIONS,PROD)",
+      "platform": "snowflake",
+      "kind": "Table",
+      "owner": "pricing",
+      "domain": "Pricing",
+      "tags": [
+        "financial"
+      ],
+      "hygiene": {
+        "freshness": 0.95,
+        "stability": 1,
+        "ownership": 1,
+        "docs": 0.6
+      },
+      "upstreams": [
+        "driver_surge_features"
+      ]
+    },
+    {
+      "id": "exec_revenue_daily",
+      "name": "exec_revenue_daily",
+      "urn": "urn:li:dashboard:(looker,exec_revenue_daily)",
+      "platform": "looker",
+      "kind": "Dashboard",
+      "owner": "analytics",
+      "domain": "Finance",
+      "tags": [
+        "financial",
+        "exec"
+      ],
+      "hygiene": {
+        "freshness": 0.9,
+        "stability": 1,
+        "ownership": 1,
+        "docs": 0.4
+      },
+      "upstreams": [
+        "dynamic_pricing_decisions"
+      ]
+    },
+    {
+      "id": "surge_predictor_v3",
+      "name": "surge_predictor_v3",
+      "urn": "urn:li:mlModel:(urn:li:dataPlatform:mlflow,surge_predictor_v3,PROD)",
+      "platform": "mlflow",
+      "kind": "ML Model",
+      "owner": "ml-platform",
+      "domain": "Mobility",
+      "tags": [
+        "model"
+      ],
+      "hygiene": {
+        "freshness": 0.85,
+        "stability": 1,
+        "ownership": 1,
+        "docs": 0.6
+      },
+      "upstreams": [
+        "dynamic_pricing_decisions"
+      ]
+    },
+    {
+      "id": "rider_profiles",
+      "name": "rider_profiles",
+      "urn": "urn:li:dataset:(urn:li:dataPlatform:snowflake,TRUST_LAYER.PUBLIC.RIDER_PROFILES,PROD)",
+      "platform": "snowflake",
+      "kind": "Table",
+      "owner": null,
+      "domain": "Growth",
+      "tags": [
+        "pii"
+      ],
+      "hygiene": {
+        "freshness": 0.7,
+        "stability": 1,
+        "ownership": 0,
+        "docs": 0.3
+      },
+      "upstreams": []
+    }
+  ],
+  "RULES": [
+    {
+      "id": "r1",
+      "asset": "driver_location_events",
+      "column": "demand_index",
+      "expr": "demand_index BETWEEN 0.0 AND 1.0",
+      "severity": "critical",
+      "failsOnIncident": true,
+      "lastRun": "14:02",
+      "rows": 8412
+    },
+    {
+      "id": "r2",
+      "asset": "driver_location_events",
+      "column": "event_id",
+      "expr": "event_id IS NOT NULL",
+      "severity": "critical",
+      "failsOnIncident": false,
+      "lastRun": "14:02",
+      "rows": 8412
+    },
+    {
+      "id": "r3",
+      "asset": "driver_surge_features",
+      "column": "surge_multiplier",
+      "expr": "surge_multiplier <= 5.0",
+      "severity": "warning",
+      "failsOnIncident": false,
+      "lastRun": "14:01",
+      "rows": 8412
+    },
+    {
+      "id": "r4",
+      "asset": "dynamic_pricing_decisions",
+      "column": "final_price",
+      "expr": "final_price > 0",
+      "severity": "critical",
+      "failsOnIncident": false,
+      "lastRun": "14:00",
+      "rows": 8390
+    },
+    {
+      "id": "r5",
+      "asset": "driver_surge_features",
+      "column": "—",
+      "expr": "freshness < 60 minutes",
+      "severity": "warning",
+      "failsOnIncident": false,
+      "lastRun": "14:01",
+      "rows": null
+    }
+  ],
+  "baseline_scores": {
+    "driver_location_events": 95,
+    "trips_raw": 90,
+    "driver_surge_features": 95,
+    "dynamic_pricing_decisions": 89,
+    "exec_revenue_daily": 83,
+    "surge_predictor_v3": 86,
+    "rider_profiles": 50
+  },
+  "incident_scores": {
+    "driver_location_events": 19,
+    "trips_raw": 90,
+    "driver_surge_features": 33,
+    "dynamic_pricing_decisions": 47,
+    "exec_revenue_daily": 61,
+    "surge_predictor_v3": 61,
+    "rider_profiles": 50
+  },
+  "baseline_index": 90,
+  "incident_index": 50
+}
