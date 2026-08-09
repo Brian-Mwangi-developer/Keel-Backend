@@ -1,0 +1,9 @@
+[
+  {
+    "id": "006802d0-7b3d-4d5d-82d1-6be74525554b",
+    "selector_type": "tag",
+    "selector_value": "financial",
+    "floor_severity": "high",
+    "label": "Finance"
+  }
+]
