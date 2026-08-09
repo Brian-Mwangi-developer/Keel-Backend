@@ -38,3 +38,24 @@ class RuleOut(BaseModel):
     last_run_millis: int | None
     row_count: int | None
     unexpected_count: int | None
+    native_results: dict[str, str] = {}
+
+
+class RuleDraftIn(BaseModel):
+    asset_urn: str
+    description: str  # e.g. "demand_index should never go above 1"
+
+
+class RuleDraftOut(BaseModel):
+    """Mirrors RuleCreateIn's shape -- a human reviews/edits this and POSTs
+    it to /rules themselves; this endpoint never creates anything."""
+
+    asset_urn: str
+    column: str | None
+    operator: str | None
+    value: str | None
+    min_value: str | None
+    max_value: str | None
+    severity: Severity
+    description: str | None
+    available_fields: list[str]

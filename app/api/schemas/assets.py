@@ -1,5 +1,7 @@
 from pydantic import BaseModel
 
+from app.api.schemas.governance import FlagHistoryEntryOut
+from app.api.schemas.rules import RuleOut
 from app.trust.engine import Verdict
 
 
@@ -79,3 +81,26 @@ class LineageEdgeOut(BaseModel):
 class LineageOut(BaseModel):
     nodes: list[LineageNodeOut]
     edges: list[LineageEdgeOut]
+
+
+class BlastRadiusEntryOut(BaseModel):
+    urn: str
+    name: str
+    kind: str
+    platform: str
+    score: int
+    band: str
+    verdict: Verdict
+    owners: list[str]
+
+
+class QuickViewOut(BaseModel):
+    """Everything a quick-look drawer needs in one round trip -- asset
+    header, breakdown, blast radius (with owners, so 'N owning teams
+    affected' is answerable without N further calls), and rules."""
+
+    asset: AssetDetailOut
+    breakdown: BreakdownOut
+    blast_radius: list[BlastRadiusEntryOut]
+    rules: list[RuleOut]
+    flag_history: list[FlagHistoryEntryOut]
