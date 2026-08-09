@@ -28,9 +28,36 @@ query GetAssertions($urn: String!) {
             total
             runEvents {
               timestampMillis
-              result { type rowCount unexpectedCount }
+              result { type rowCount unexpectedCount nativeResults { key value } }
             }
           }
+        }
+      }
+    }
+  }
+}
+"""
+
+_ASSERTION_DEFINITIONS_QUERY = """
+query GetAssertionDefinitions($urn: String!) {
+  entity(urn: $urn) {
+    ... on Dataset {
+      assertions(start: 0, count: 50) {
+        assertions {
+          urn
+          info {
+            description
+            datasetAssertion {
+              fields { path }
+              operator
+              parameters {
+                value { value }
+                minValue { value }
+                maxValue { value }
+              }
+            }
+          }
+          tags { tags { tag { urn name } } }
         }
       }
     }
@@ -51,6 +78,7 @@ class AssertionSummary:
     last_run_millis: int | None
     row_count: int | None
     unexpected_count: int | None
+    native_results: dict[str, str]  # e.g. {"row_id": "3", "column": "amount", "value": "-50"}
 
 
 def _severity_from_tags(tags_field: dict | None) -> str:
@@ -78,6 +106,7 @@ def get_assertions_for_asset(urn: str) -> list[AssertionSummary]:
         latest = run_events[0] if run_events else None
         info = a.get("info") or {}
         fields = ((info.get("datasetAssertion") or {}).get("fields")) or []
+        native_pairs = ((latest or {}).get("result") or {}).get("nativeResults") or []
         summaries.append(
             AssertionSummary(
                 id=a["urn"],
@@ -90,9 +119,55 @@ def get_assertions_for_asset(urn: str) -> list[AssertionSummary]:
                 last_run_millis=latest["timestampMillis"] if latest else None,
                 row_count=(latest["result"].get("rowCount") if latest else None),
                 unexpected_count=(latest["result"].get("unexpectedCount") if latest else None),
+                native_results={p["key"]: p["value"] for p in native_pairs},
             )
         )
     return summaries
+
+
+@dataclass(frozen=True)
+class AssertionDefinition:
+    """The full rule definition (operator + thresholds), as opposed to
+    AssertionSummary's pass/fail-only view -- needed to actually EVALUATE a
+    rule against a raw value locally (see app/uploads/check_runner.py),
+    not just read its last reported result."""
+
+    id: str
+    asset_urn: str
+    column: str | None
+    operator: str  # e.g. "BETWEEN", "GREATER_THAN" -- DataHub's own enum casing
+    value: str | None
+    min_value: str | None
+    max_value: str | None
+    severity: str
+
+
+def get_assertion_definitions(urn: str) -> list[AssertionDefinition]:
+    try:
+        result = get_graph().execute_graphql(_ASSERTION_DEFINITIONS_QUERY, variables={"urn": urn})
+    except Exception:
+        return []
+
+    assertions = (((result or {}).get("entity") or {}).get("assertions") or {}).get("assertions") or []
+    out = []
+    for a in assertions:
+        info = a.get("info") or {}
+        da = info.get("datasetAssertion") or {}
+        fields = da.get("fields") or []
+        params = da.get("parameters") or {}
+        out.append(
+            AssertionDefinition(
+                id=a["urn"],
+                asset_urn=urn,
+                column=fields[0]["path"] if fields else None,
+                operator=da.get("operator", ""),
+                value=(params.get("value") or {}).get("value"),
+                min_value=(params.get("minValue") or {}).get("value"),
+                max_value=(params.get("maxValue") or {}).get("value"),
+                severity=_severity_from_tags(a.get("tags")),
+            )
+        )
+    return out
 
 
 def to_rule_inputs(summaries: list[AssertionSummary]) -> list[RuleInput]:
