@@ -18,7 +18,11 @@ query GetAssertions($urn: String!) {
       assertions(start: 0, count: 50) {
         assertions {
           urn
-          info { type description }
+          info {
+            type
+            description
+            datasetAssertion { fields { path } }
+          }
           tags { tags { tag { urn name } } }
           runEvents(status: COMPLETE, limit: 1) {
             total
@@ -39,6 +43,7 @@ query GetAssertions($urn: String!) {
 class AssertionSummary:
     id: str  # assertion urn
     asset_urn: str
+    column: str | None
     description: str | None
     severity: str  # "critical" | "warning"
     has_run: bool
@@ -71,11 +76,14 @@ def get_assertions_for_asset(urn: str) -> list[AssertionSummary]:
     for a in assertions:
         run_events = ((a.get("runEvents") or {}).get("runEvents")) or []
         latest = run_events[0] if run_events else None
+        info = a.get("info") or {}
+        fields = ((info.get("datasetAssertion") or {}).get("fields")) or []
         summaries.append(
             AssertionSummary(
                 id=a["urn"],
                 asset_urn=urn,
-                description=(a.get("info") or {}).get("description"),
+                column=fields[0]["path"] if fields else None,
+                description=info.get("description"),
                 severity=_severity_from_tags(a.get("tags")),
                 has_run=latest is not None,
                 passing=(latest["result"]["type"] == "SUCCESS") if latest else None,
