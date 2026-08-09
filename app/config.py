@@ -57,6 +57,7 @@ DEFAULT_MAX_HOPS = int(os.environ.get("DEFAULT_MAX_HOPS", "5"))
 # namespace so the two projects' writes never collide on the same URN.
 STRUCTURED_PROP_TRUST_SCORE = "io.acryl.keel.trustScore"
 STRUCTURED_PROP_INCIDENT_PATTERNS = "io.acryl.keel.incidentPatterns"
+STRUCTURED_PROP_FLAG_HISTORY = "io.acryl.keel.flagHistory"
 
 # --- Governance tag convention ---
 # Assertion entities have no native severity field (confirmed against the
