@@ -4,7 +4,11 @@
 #
 # Deliberately NOT included: psycopg2-binary or any warehouse driver — Keel
 # reads pipeline state through DataHub's metadata graph only, never a direct
-# warehouse connection.
+# warehouse connection. pandas/pyarrow below are the one exception: they
+# read an uploaded CSV/Parquet FILE (not a live warehouse) so Keel can infer
+# a real schema and hold sample rows locally for the editable-injection demo
+# (app/uploads/) — this is Keel's own self-contained demo data, not an
+# external warehouse integration.
 
 acryl-datahub[datahub-rest]==1.7.0
 mcp-server-datahub
@@ -12,12 +16,18 @@ mcp
 
 fastapi
 uvicorn[standard]
+python-multipart
 
 anthropic
 
 redis
 httpx
 python-dotenv
+
+pandas
+pyarrow
+
+slack_sdk
 
 pytest
 pytest-asyncio
