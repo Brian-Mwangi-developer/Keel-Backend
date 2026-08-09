@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Query
 
-from app.api.schemas.rules import RuleCreateIn, RuleOut, RuleUpdateIn
+from app.agent.rule_drafting import draft_rule_sync
+from app.api.schemas.rules import RuleCreateIn, RuleDraftIn, RuleDraftOut, RuleOut, RuleUpdateIn
 from app.datahub.mutations import RuleSpec, create_or_update_rule, delete_rule, set_rule_severity
 from app.datahub.validity import get_assertions_for_asset
 
@@ -19,6 +20,7 @@ def _rule_out(s) -> RuleOut:
         last_run_millis=s.last_run_millis,
         row_count=s.row_count,
         unexpected_count=s.unexpected_count,
+        native_results=s.native_results,
     )
 
 
@@ -63,6 +65,16 @@ def create_rule(body: RuleCreateIn) -> RuleOut:
         row_count=None,
         unexpected_count=None,
     )
+
+
+@router.post("/draft", response_model=RuleDraftOut)
+def draft_rule(body: RuleDraftIn) -> RuleDraftOut:
+    """Natural-language rule authoring: describe the rule in plain English,
+    get back a structured draft grounded in the asset's real schema. Never
+    creates anything -- review/edit the draft, then POST it to /rules
+    yourself to actually register it."""
+    draft = draft_rule_sync(body.asset_urn, body.description)
+    return RuleDraftOut(**draft)
 
 
 @router.patch("/{rule_id}", response_model=dict)
