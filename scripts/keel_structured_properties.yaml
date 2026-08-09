@@ -1,9 +1,6 @@
 # Keel's own DataHub structured-property namespace (io.acryl.keel.*).
 #
-# Deliberately separate from the hackathon exploration's
-# io.acryl.incidentAgent.incidentPatterns property (see
-# /Users/brianmwangi/Documents/datahub/hackathon/pipeline/structured_properties.yaml)
-# so the two projects' writes never collide on the same entities.
+
 #
 # Applied via scripts/register_keel_structured_properties.py.
 
@@ -34,8 +31,25 @@
     is a JSON-serialized incident record: {symptom_signature, failure_class,
     root_cause_urn, recommended_actions, resolved_by, resolved_at}. The
     agent reads this list to check for a matching symptom_signature (a
-    semantic judgment, not a string match) before falling back to human
-    approval, and appends a new record after resolving any incident, whether
-    human-approved or auto-resolved. Covers Keel's full failure taxonomy
-    (validity_failure, freshness_collapse, schema_churn, ownership_loss) —
-    not schema-drift-only.
+    semantic judgment, not a string match) as context for its recommendation
+    to a human, and a new record is appended once a human resolves the
+    incident -- every resolution is human-approved, the agent never applies
+    one on its own. Covers Keel's full failure taxonomy (validity_failure,
+    freshness_collapse, schema_churn, ownership_loss) — not schema-drift-only.
+
+- id: io.acryl.keel.flagHistory
+  type: STRING
+  cardinality: MULTIPLE
+  display_name: Keel Flag History
+  entity_types:
+    - dataset
+    - dashboard
+    - mlModel
+  description: >
+    Audit trail of "unsafe to consume" flags Keel has set on this asset.
+    Each value is a JSON-serialized event: {event: "flagged", at, note,
+    actor, related_incident_id, resolved, resolved_at, resolved_note}.
+    Unflagging finds the most recent open ("resolved": false) entry and
+    fills in resolved/resolved_at/resolved_note in place, so every flag's
+    own record carries both when it was raised and when (and why) it was
+    cleared, and which incident it relates to.

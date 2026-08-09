@@ -24,7 +24,13 @@ Registers:
      lineage edges -- demonstrates IDEA.md §6's "distinguishes incident
      damage from chronic neglect": a low score for a reason unrelated to
      any incident.
-  4. Tags the ride-hailing pipeline's real, already-failing assertion
+  4. trips_raw (S3 table), a SECOND upstream of driver_surge_features
+     alongside the Kafka event stream -- this is what makes the lineage
+     constellation an actual branching graph (matching the keel-ui
+     reference mockup) rather than a single linear chain, and is the live
+     "an unaffected parallel branch stays green" proof point from IDEA.md
+     §6 step 4.
+  5. Tags the ride-hailing pipeline's real, already-failing assertion
      (trust-layer-demand-index-range-check) with Keel's critical-severity
      tag, so app/datahub/validity.py's severity-tag convention classifies
      it correctly and the demo's validity_gate actually zeroes out (a
@@ -88,13 +94,16 @@ def register_surge_predictor_v3(client: DataHubClient) -> None:
         env="PROD",
         name="surge_predictor_v3",
         description=(
-            "Surge prediction model. Not lineage-connected to the pricing "
-            "pipeline in this registration -- DataHub's ML lineage needs "
-            "an intermediary training DataJob, out of scope here. Scored "
-            "on its own hygiene only."
+            "Gradient-boosted regressor predicting per-driver surge "
+            "multiplier from demand/supply signals. Not lineage-connected "
+            "to the pricing pipeline in this registration -- DataHub's ML "
+            "lineage needs an intermediary training DataJob, out of scope "
+            "here. Scored on its own hygiene only."
         ),
         owners=[ML_PLATFORM],
         tags=_tag_urns("model"),
+        hyper_params={"n_estimators": "250", "max_depth": "6", "learning_rate": "0.05"},
+        training_metrics={"rmse": "0.083", "r2": "0.91", "training_rows": "1284000"},
     )
     client.entities.upsert(model)
     print(f"  registered: {model.urn}")
@@ -112,10 +121,41 @@ def register_rider_profiles(client: DataHubClient) -> None:
             "neglect, not an incident."
         ),
         tags=_tag_urns("pii"),
+        schema=[
+            ("rider_id", "string"),
+            ("full_name", "string"),
+            ("phone_number", "string"),
+            ("email", "string"),
+            ("home_location", "string"),
+            ("signup_ts", "timestamp"),
+        ],
         # No owners= -- this is the point.
     )
     client.entities.upsert(dataset)
     print(f"  registered (unowned): {dataset.urn}")
+
+
+def register_trips_raw(client: DataHubClient) -> None:
+    print("Registering: trips_raw (S3 table, second upstream of driver_surge_features)...")
+    dataset = Dataset(
+        platform="s3",
+        name="nyc-trips/raw",
+        display_name="trips_raw",
+        description=(
+            "Raw historical trip records, batch-loaded. Second upstream of "
+            "driver_surge_features alongside the live Kafka event stream -- "
+            "stays green when only the Kafka side is broken, proving the "
+            "cap is real lineage arithmetic, not a blanket alarm."
+        ),
+        owners=[DATA_ENGINEERING],
+        schema=[("trip_id", "string"), ("driver_id", "string"), ("pickup_ts", "timestamp"), ("dropoff_ts", "timestamp")],
+    )
+    client.entities.upsert(dataset)
+    client.lineage.add_lineage(
+        upstream=str(dataset.urn),
+        downstream="urn:li:dataset:(urn:li:dataPlatform:snowflake,trust_layer_db.public.driver_surge_features,PROD)",
+    )
+    print(f"  registered + lineage: {dataset.urn} -> driver_surge_features")
 
 
 def tag_demand_index_assertion_critical(graph: DataHubGraph) -> None:
@@ -139,6 +179,7 @@ def main() -> int:
     register_exec_revenue_daily(client)
     register_surge_predictor_v3(client)
     register_rider_profiles(client)
+    register_trips_raw(client)
     tag_demand_index_assertion_critical(get_graph())
     print("\nDone.")
     return 0
