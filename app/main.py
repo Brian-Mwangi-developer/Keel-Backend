@@ -9,7 +9,18 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.api.routes import agent, assets, demo, governance, owners, pipeline, rules, severity_policy, sources
+from app.api.routes import (
+    agent,
+    assets,
+    demo,
+    governance,
+    notifications,
+    owners,
+    pipeline,
+    rules,
+    severity_policy,
+    sources,
+)
 from app.datahub.client import ping as ping_datahub
 
 logger = logging.getLogger("keel")
@@ -53,3 +64,4 @@ app.include_router(agent.router)
 app.include_router(severity_policy.router)
 app.include_router(demo.router)
 app.include_router(owners.router)
+app.include_router(notifications.router)
