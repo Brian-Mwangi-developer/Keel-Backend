@@ -1,0 +1,6 @@
+{
+  "urn:li:dataset:(urn:li:dataPlatform:snowflake,trust_layer_db.public.dynamic_pricing_decisions,PROD)": [
+    "urn:li:domain:marketing",
+    "urn:li:domain:sales"
+  ]
+}

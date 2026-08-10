@@ -1,0 +1,20 @@
+[
+  {
+    "id": "a9793323-4621-48d3-a652-0eb8d087d06f",
+    "department": "Engineering",
+    "domain_urn": "urn:li:domain:engineering",
+    "slack_channel_id": "C0BNMGSP1GX"
+  },
+  {
+    "id": "d96a8edb-3cb2-4a33-832a-9f507d9603c6",
+    "department": "Marketing",
+    "domain_urn": "urn:li:domain:marketing",
+    "slack_channel_id": "C0BP4RX21Q9"
+  },
+  {
+    "id": "8909b841-fb86-4898-9bd2-6c0ede5bbab7",
+    "department": "Sales",
+    "domain_urn": "urn:li:domain:sales",
+    "slack_channel_id": "C0BP4RUQ9MF"
+  }
+]
