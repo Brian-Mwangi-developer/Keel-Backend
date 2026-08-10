@@ -9,3 +9,4 @@ class OwnerOut(BaseModel):
     type: Literal["user", "group"]
     avatar_url: str | None
     description: str | None
+    email: str | None = None
