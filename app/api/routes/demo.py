@@ -7,17 +7,48 @@ the next time someone opens the app. This restores a clean baseline
 on demand rather than requiring a fresh DataHub instance before every
 demo.
 """
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Query
 
 from app import state
 from app.agent.orchestrator import resolve_pending
 from app.agent.pending_store import list_pending_ids
+from app.api.schemas.demo import InjectResultOut, InjectScenarioOut
 from app.config import DEFAULT_MAX_HOPS, DEFAULT_PIPELINE_ROOT_URN
 from app.datahub.mutations import get_flag_history, report_assertion_result, set_deprecation
 from app.datahub.validity import get_assertions_for_asset
+from app.demo import scenarios as demo_scenarios
 from app.trust.adapter import build_graph
 
 router = APIRouter(prefix="/demo", tags=["demo"])
+
+
+@router.get("/scenarios", response_model=list[InjectScenarioOut])
+def list_scenarios() -> list[InjectScenarioOut]:
+    """The 3 fixed, named 'inject bad event' scenarios the demo's picker
+    renders -- see app/demo/scenarios.py. Not a generic value-injection
+    route; that's the separate, real upload/edit-and-check path."""
+    return [
+        InjectScenarioOut(
+            id=s.id, label=s.label, description=s.description, asset_urn=s.asset_urn, column=s.column
+        )
+        for s in demo_scenarios.SCENARIOS
+    ]
+
+
+@router.post("/inject/{scenario_id}", response_model=InjectResultOut)
+def inject_scenario(scenario_id: str) -> InjectResultOut:
+    """Self-reports a real FAILING result for the named scenario's
+    assertion -- the dashboard, lineage graph, and Activity feed all react
+    live, the exact same mechanism app/uploads/check_runner.py uses for a
+    hand-edited row, just with a pre-authored payload. This only makes a
+    check fail; it never flags, fixes, or notifies anything on its own --
+    those stay separate, human-triggered actions."""
+    scenario = demo_scenarios.inject(scenario_id)
+    if scenario is None:
+        raise HTTPException(status_code=404, detail=f"Unknown scenario: {scenario_id}")
+    return InjectResultOut(
+        scenario_id=scenario.id, asset_urn=scenario.asset_urn, assertion_urn=scenario.assertion_urn, applied=True
+    )
 
 
 @router.post("/reset")
