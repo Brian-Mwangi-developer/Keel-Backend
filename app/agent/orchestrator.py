@@ -18,6 +18,8 @@ from app.agent.classify import IncidentGroup, build_incident_group
 from app.agent.llm_agent import investigate_incident_sync
 from app.agent.memory import append_incident_pattern, get_incident_patterns
 from app.agent.pending_store import delete_pending, get_pending, save_pending
+from app.datahub.mutations import get_flag_history, report_assertion_result, set_deprecation
+from app.datahub.validity import get_assertions_for_asset
 from app.datahub.entities import get_entity_summary
 from app.trust.adapter import build_graph
 from app.trust.engine import compute_asset_scores
@@ -196,11 +198,19 @@ def resolve_pending(incident_id: str, approved: bool, approver: str = "unknown")
         resolution_seconds=resolved_at - context["detected_at"],
         actions=[r.__dict__ for r in results],
     )
+    # "resolved" here means the human approved the agent's recommendation
+    # and those notify/flag actions were applied -- it does NOT mean the
+    # underlying data problem is fixed (this route never touches the
+    # failing assertion or the deprecation flag; see
+    # POST /agent/incidents/{id}/mark-fixed for that, a separate explicit
+    # human action). The feed line has to say that honestly instead of
+    # claiming a recovery that hasn't happened yet.
+    sent = ", ".join(sorted({r.action.replace("_", " ") for r in results if r.applied})) or "no actions"
     state.log_event(
         kind="resolved",
         urn=context["root_urn"],
         label=context["root_name"],
-        detail="source corrected · trust recovering upstream-first",
+        detail=f"approved by {approver} · {sent} sent · not yet fixed",
     )
 
     return {
@@ -211,4 +221,72 @@ def resolve_pending(incident_id: str, approved: bool, approver: str = "unknown")
         "detected_at": context["detected_at"],
         "resolved_at": resolved_at,
         "resolution_seconds": resolved_at - context["detected_at"],
+    }
+
+
+def mark_fixed(incident_id: str, actor: str = "unknown") -> dict:
+    """Called by POST /agent/incidents/{id}/mark-fixed -- a SEPARATE,
+    explicit human action from approve/deny above. approve only ever
+    notifies (see resolve_pending()); this is the one place that actually
+    clears the incident's root cause in DataHub: unflags the deprecation
+    (if it's currently flagged) and re-reports a PASSING result for every
+    currently-failing assertion on the root-cause asset, so the trust score
+    genuinely recovers on the next read instead of the UI just claiming it
+    did. Still not autonomous -- this only runs because a human clicked it,
+    same as approve/deny; the agent itself never calls this.
+
+    Works on an incident in ANY status (pending, resolved, even denied) as
+    long as it's on record -- state.get_incident(), not the ephemeral
+    pending store, since by the time someone is ready to mark something
+    fixed the notify step may already be long done and pending_store may
+    have expired."""
+    record = state.get_incident(incident_id)
+    if record is None:
+        return {"error": f"No incident found for id={incident_id}"}
+
+    urn = record["root_urn"]
+
+    unflagged = False
+    history = get_flag_history(urn)
+    if any(h.get("event") == "flagged" and not h.get("resolved") for h in history):
+        set_deprecation(urn, deprecated=False, note=f"Marked fixed by {actor}.", related_incident_id=incident_id)
+        unflagged = True
+
+    repassed: list[str] = []
+    for s in get_assertions_for_asset(urn):
+        if s.has_run and not s.passing:
+            report_assertion_result(
+                assertion_urn=s.id,
+                dataset_urn=urn,
+                passed=True,
+                row_count=s.row_count or 1,
+                unexpected_count=0,
+                native_results={"marked_fixed_by": actor},
+            )
+            repassed.append(s.id)
+
+    fixed_at = time.time()
+    state.update_incident(
+        incident_id,
+        status="fixed",
+        fixed_by=actor,
+        fixed_at=fixed_at,
+        unflagged=unflagged,
+        assertions_repassed=repassed,
+    )
+    detail_bits = []
+    if unflagged:
+        detail_bits.append("unflagged")
+    if repassed:
+        detail_bits.append(f"{len(repassed)} check(s) re-passed")
+    detail = f"marked fixed by {actor} · {', '.join(detail_bits) if detail_bits else 'no open flag or failing check found'} · trust recovering upstream-first"
+    state.log_event(kind="resolved", urn=urn, label=record.get("root_name", urn), detail=detail)
+
+    return {
+        "incident_id": incident_id,
+        "status": "fixed",
+        "actor": actor,
+        "unflagged": unflagged,
+        "assertions_repassed": repassed,
+        "fixed_at": fixed_at,
     }

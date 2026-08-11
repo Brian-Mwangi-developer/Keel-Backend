@@ -16,5 +16,11 @@
     "department": "Sales",
     "domain_urn": "urn:li:domain:sales",
     "slack_channel_id": "C0BP4RUQ9MF"
+  },
+  {
+    "id": "5e56c9ad-1816-4ae8-805b-1fd12de7ae73",
+    "department": "Finance",
+    "domain_urn": "urn:li:domain:finance",
+    "slack_channel_id": "C0AEJPYTWPJ"
   }
 ]
